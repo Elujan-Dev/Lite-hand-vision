@@ -5,151 +5,286 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Lite Hand Vision</title>
 <style>
-html,body{margin:0;height:100%;background:#000;color:#eaf6ff;font-family:system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:#000;color:#eaf6ff;font-family:system-ui,-apple-system,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
 #cv{position:fixed;inset:0;width:100%;height:100%;display:none}
-#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:#05060f}
-#start h1{margin:0;font-size:22px;letter-spacing:.08em;text-transform:uppercase}
-#start p{margin:0;max-width:340px;font-size:14px;opacity:.75;line-height:1.5}
-button{border:1px solid #7cf4ff;background:rgba(124,244,255,.14);color:#eaf6ff;padding:10px 16px;border-radius:999px;font-size:14px}
+.ytbox{position:fixed;display:none;pointer-events:none;background:#000;border-radius:8px;overflow:hidden;box-shadow:0 0 30px rgba(124,244,255,.35)}
+.ytbox iframe{width:100%;height:100%;border:0}
+button{border:1px solid #7cf4ff;background:rgba(8,24,44,.6);color:#eaf6ff;padding:8px 12px;border-radius:999px;font-size:13px;font-family:inherit}
 button.on{background:#7cf4ff;color:#021018}
-#go{padding:14px 34px;font-size:16px}
-#bar{position:fixed;top:8px;left:0;right:0;display:none;gap:8px;justify-content:center;flex-wrap:wrap}
-#stat{position:fixed;left:10px;bottom:8px;font:11px/1.3 monospace;opacity:.7;pointer-events:none;display:none}
+#bar{position:fixed;top:6px;left:6px;right:6px;display:none;gap:6px;justify-content:center;flex-wrap:wrap;z-index:5}
+#stat{position:fixed;left:8px;bottom:6px;font:11px/1.3 monospace;opacity:.75;pointer-events:none;display:none;z-index:5}
+#toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);background:rgba(8,24,44,.85);border:1px solid #7cf4ff;padding:8px 14px;border-radius:12px;font-size:13px;display:none;z-index:6;max-width:80%;text-align:center}
+#start,#sheet{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:#05060f;z-index:8}
+#sheet{display:none;background:rgba(5,6,15,.92)}
+h1{margin:0;font-size:22px;letter-spacing:.08em;text-transform:uppercase}
+p{margin:0;max-width:360px;font-size:14px;opacity:.8;line-height:1.5}
+input{width:min(88vw,420px);padding:12px;border-radius:10px;border:1px solid #7cf4ff;background:#0a1226;color:#fff;font-size:15px;-webkit-user-select:text;user-select:text}
+.big{padding:14px 34px;font-size:16px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <canvas id="cv"></canvas>
+<div class="ytbox" id="yt0"></div><div class="ytbox" id="yt1"></div>
 <div id="bar">
   <button id="bVR">VR split</button>
+  <button id="bYT">YouTube</button>
+  <button id="bCam">Flip cam</button>
+  <button id="bBG" class="on">Camera bg</button>
+  <button id="bCol">Colors</button>
+  <button id="bAdd">+ Orb</button>
+  <button id="bSnd" class="on">Sound</button>
   <button id="bQ">Sharp</button>
   <button id="bF">30 fps</button>
-  <button id="bD">GPU</button>
 </div>
 <div id="stat"></div>
+<div id="toast"></div>
+<div id="sheet">
+  <h1>Watch YouTube</h1>
+  <p>Paste a YouTube link (watch, youtu.be or Shorts). In VR split it plays twice, in sync, one copy per eye.</p>
+  <input id="url" type="text" inputmode="url" placeholder="https://youtu.be/..." autocomplete="off">
+  <div style="display:flex;gap:10px"><button id="ytGo" class="big">Play</button><button id="ytNo" class="big">Cancel</button></div>
+</div>
 <div id="start">
   <h1>Lite Hand Vision</h1>
-  <p id="msg">Hand tracking runs on your phone, so there is no network delay. Pinch an orb to grab it, move your hand, open to let go. Tap the screen to show or hide the buttons.</p>
-  <button id="go">Start camera</button>
+  <p id="msg">Hand tracking runs on your phone, so there is no network delay. Pinch an orb to grab it, open your hand to let go. Works in any modern browser, over https.</p>
+  <button id="go" class="big">Start camera</button>
 </div>
 <script>
 (()=>{
 const $=id=>document.getElementById(id);
-const cv=$('cv'),ctx=cv.getContext('2d',{alpha:false,desynchronized:true});
-const vid=document.createElement('video');vid.playsInline=true;vid.muted=true;vid.autoplay=true;
-const MODEL='https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const cv=$('cv'),ctx=cv.getContext('2d',{alpha:false});
+const vid=document.createElement('video');vid.setAttribute('playsinline','');vid.muted=true;vid.autoplay=true;
+const BASE='https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
 const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-const HUES=[190,280,140,20,330,50];
-const S={vr:false,sharp:false,fps30:false,delegate:'GPU'};
-let W=0,H=0,landmarker=null,mp=null,running=false;
+const PALS=[[190,280,140,20,330,50],[10,35,55,345,25,300],[150,170,190,210,130,230],[280,310,330,260,200,350]];
+const S={vr:false,sharp:false,fps30:false,bg:true,sound:true,pal:0,mirror:false,facing:'environment'};
+let W=0,H=0,mode='none',running=false,sprites=[];
 
-// ---------- sprites (pre-rendered once, so drawing an orb is one drawImage) ----------
-const sprites=HUES.map(h=>{const c=document.createElement('canvas');c.width=c.height=96;const g=c.getContext('2d');
+// ---------- helpers ----------
+function toast(t,ms){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',ms||3000)}
+const timeout=(p,ms,m)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error(m)),ms))]);
+const loadScript=src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.crossOrigin='anonymous';s.onload=res;s.onerror=()=>rej(new Error('could not load '+src));document.head.appendChild(s)});
+let ac=null;
+function blip(f,d){if(!S.sound)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;o.type='sine';g.gain.value=.06;g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+(d||.12));o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+(d||.12))}catch(e){}}
+
+// ---------- sprites / scene ----------
+function makeSprites(){sprites=PALS[S.pal].map(h=>{const c=document.createElement('canvas');c.width=c.height=96;const g=c.getContext('2d');
   const r=g.createRadialGradient(40,38,2,48,48,46);
   r.addColorStop(0,'hsla('+h+',100%,95%,1)');r.addColorStop(.35,'hsla('+h+',95%,62%,.95)');
   r.addColorStop(.8,'hsla('+h+',90%,45%,.35)');r.addColorStop(1,'hsla('+h+',90%,45%,0)');
-  g.fillStyle=r;g.fillRect(0,0,96,96);return c;});
-
-// ---------- scene ----------
-const orbs=HUES.map((h,i)=>{const a=i/HUES.length*6.283;
-  return{u:.5+Math.cos(a)*.26,v:.5+Math.sin(a)*.2,z:1+(i%3)*.4,r:.075,vx:0,vy:0,ph:i,pulse:0,grab:false,spr:sprites[i]};});
+  g.fillStyle=r;g.fillRect(0,0,96,96);return c})}
+makeSprites();
+const orbs=[];
+function addOrb(k,u,v){orbs.push({u:u==null?.5:u,v:v==null?.5:v,z:1+Math.random()*.9,r:.075,vx:(Math.random()-.5)*.1,vy:(Math.random()-.5)*.1,ph:Math.random()*6,pulse:0,grab:false,k:k==null?(Math.random()*6|0):k})}
+for(let i=0;i<6;i++){const a=i/6*6.283;addOrb(i,.5+Math.cos(a)*.27,.5+Math.sin(a)*.2)}
 const dots=Array.from({length:40},()=>({u:Math.random(),v:Math.random(),z:1.5+Math.random()*3,s:.02+Math.random()*.04}));
+const trail=[];
 
-// ---------- hand state ----------
-let prev=null,cur=null,tPrev=0,tCur=0,lastSeen=0,pinched=false,inferMs=0,lastEnd=0,lastVT=-1,det=0;
-const hu=new Float32Array(21),hv=new Float32Array(21);
-let pinchU=0,pinchV=0,lastPU=0,lastPV=0,held=null;
-
-function setup(){
-  const sc=Math.min(devicePixelRatio||1,3)*(S.sharp?.7:.5);
-  W=cv.width=Math.round(innerWidth*sc);H=cv.height=Math.round(innerHeight*sc);
-}
+// ---------- canvas size ----------
+function setup(){const sc=Math.min(devicePixelRatio||1,3)*(S.sharp?.7:.5);W=cv.width=Math.round(innerWidth*sc);H=cv.height=Math.round(innerHeight*sc);layoutYT()}
 addEventListener('resize',setup);
 
-async function initHands(){
-  if(!mp)mp=await import(MP+'/+esm');
-  const fs=await mp.FilesetResolver.forVisionTasks(MP+'/wasm');
-  const mk=d=>mp.HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numHands:1,minHandDetectionConfidence:.5,minHandPresenceConfidence:.5,minTrackingConfidence:.5});
-  if(landmarker){try{landmarker.close()}catch(e){}landmarker=null}
-  try{landmarker=await mk(S.delegate)}
-  catch(e){S.delegate=S.delegate==='GPU'?'CPU':'GPU';$('bD').textContent=S.delegate;landmarker=await mk(S.delegate)}
+// ---------- camera ----------
+async function openCam(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Camera needs https and a modern browser');
+  if(vid.srcObject)vid.srcObject.getTracks().forEach(t=>t.stop());
+  let s;
+  try{s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:S.facing},width:{ideal:640},height:{ideal:480},frameRate:{ideal:30,max:30}}})}
+  catch(e){if(e&&e.name==='NotAllowedError')throw e;s=await navigator.mediaDevices.getUserMedia({audio:false,video:true})}
+  vid.srcObject=s;await vid.play();
+  const f=(s.getVideoTracks()[0].getSettings()||{}).facingMode;
+  S.mirror=f?f==='user':S.facing==='user';
 }
 
-async function start(){
-  const msg=$('msg'),go=$('go');go.disabled=true;msg.textContent='Starting camera…';
+// ---------- tracker 1: light skin tracker (no download, works everywhere) ----------
+const sc2=document.createElement('canvas');sc2.width=64;sc2.height=48;
+const sctx=sc2.getContext('2d',{willReadFrequently:true});
+const mask=new Uint8Array(3072),seen=new Uint8Array(3072),stk=new Int16Array(3072);let compA=new Int16Array(3072),compB=new Int16Array(3072);
+const sk={x:.5,y:.5,t:0,on:false};let lastSkin=0;
+function skinTick(now){
+  if(now-lastSkin<60||vid.readyState<2)return;lastSkin=now;
+  sctx.drawImage(vid,0,0,64,48);const d=sctx.getImageData(0,0,64,48).data;
+  for(let i=0;i<3072;i++){const r=d[i*4],g=d[i*4+1],b=d[i*4+2];
+    const cb=128-.1687*r-.3313*g+.5*b,cr=128+.5*r-.4187*g-.0813*b;
+    mask[i]=(cr>135&&cr<175&&cb>85&&cb<127&&r>60&&r>b)?1:0}
+  seen.fill(0);let bestN=0;
+  for(let s=0;s<3072;s++){if(!mask[s]||seen[s])continue;
+    let sp=0,n=0;stk[sp++]=s;seen[s]=1;
+    while(sp){const p=stk[--sp];compB[n++]=p;const x=p&63,y=p>>6;
+      if(x>0&&mask[p-1]&&!seen[p-1]){seen[p-1]=1;stk[sp++]=p-1}
+      if(x<63&&mask[p+1]&&!seen[p+1]){seen[p+1]=1;stk[sp++]=p+1}
+      if(y>0&&mask[p-64]&&!seen[p-64]){seen[p-64]=1;stk[sp++]=p-64}
+      if(y<47&&mask[p+64]&&!seen[p+64]){seen[p+64]=1;stk[sp++]=p+64}}
+    if(n>bestN){bestN=n;const t=compA;compA=compB;compB=t}}
+  if(bestN>=30){let minY=99;for(let i=0;i<bestN;i++){const y=compA[i]>>6;if(y<minY)minY=y}
+    let sx=0,c=0;for(let i=0;i<bestN;i++){const p=compA[i];if((p>>6)<=minY+2){sx+=p&63;c++}}
+    const nx=(sx/c+.5)/64,ny=(minY+.5)/48;
+    sk.x=sk.on?sk.x*.5+nx*.5:nx;sk.y=sk.on?sk.y*.5+ny*.5:ny;sk.t=now;sk.on=true}
+}
+
+// ---------- tracker 2: MediaPipe Hands (lite model, loaded in the background) ----------
+let hands=null,mlBusy=false,mlFails=0,mlGot=false,lastVT=-1,inferMs=0;
+let prev=null,cur=null,tPrev=0,tCur=0,lastSeen=0;
+function onML(r){
+  mlGot=true;mlFails=0;
+  const L=r.multiHandLandmarks&&r.multiHandLandmarks[0];if(!L)return;
+  const n=new Float32Array(42);for(let i=0;i<21;i++){n[i*2]=L[i].x;n[i*2+1]=L[i].y}
+  const t=performance.now();
+  if(cur)for(let i=0;i<42;i++)n[i]=n[i]*.65+cur[i]*.35;
+  prev=cur||n;cur=n;tPrev=tCur||t-33;tCur=t;lastSeen=t;
+}
+async function initML(){
   try{
-    const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:640},height:{ideal:480},frameRate:{ideal:30,max:30}}});
-    vid.srcObject=stream;await vid.play();
-    msg.textContent='Loading hand model (about 8 MB, first time only)…';
-    await initHands();
-  }catch(e){
-    msg.textContent='Could not start: '+(e&&e.message||e)+'. The page must be opened over https and camera permission allowed.';go.disabled=false;go.textContent='Try again';return;
-  }
+    await timeout(loadScript(BASE+'hands.js'),15000,'hand library timed out');
+    hands=new window.Hands({locateFile:f=>BASE+f});
+    hands.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:.5,minTrackingConfidence:.5,selfieMode:false});
+    hands.onResults(onML);
+    await timeout(hands.initialize(),30000,'hand model timed out');
+    mode='ml';mlGot=false;const t0=performance.now();
+    toast('Hand skeleton ready. Pinch to grab.');
+    setTimeout(()=>{if(mode==='ml'&&!mlGot&&performance.now()-t0>9000)giveUp('no results')},10000);
+  }catch(e){giveUp(e.message)}
+}
+function giveUp(why){mode='skin';hands=null;toast('Using the light tracker ('+why+'). Point a finger: hold over a target to select.',5000)}
+async function mlTick(){
+  if(mode!=='ml'||!hands||mlBusy||vid.readyState<2||vid.currentTime===lastVT)return;
+  lastVT=vid.currentTime;mlBusy=true;const t0=performance.now();
+  try{await hands.send({image:vid});inferMs=inferMs*.8+(performance.now()-t0)*.2}
+  catch(e){if(++mlFails>3)giveUp('tracker error')}
+  mlBusy=false;
+}
+
+// ---------- YouTube ----------
+const yt={on:false,id:null,p:[null,null],playing:false,ready:[false,false]};
+let ytReady=null;
+function ytApi(){return ytReady||(ytReady=new Promise((res,rej)=>{
+  if(window.YT&&YT.Player)return res();
+  window.onYouTubeIframeAPIReady=res;loadScript('https://www.youtube.com/iframe_api').catch(()=>{ytReady=null;rej(new Error('YouTube is blocked on this network'))});
+  setTimeout(()=>{if(!(window.YT&&YT.Player)){ytReady=null;rej(new Error('YouTube timed out'))}},12000)}))}
+function ytId(s){s=(s||'').trim();const m=s.match(/(?:youtu\.be\/|v=|\/shorts\/|\/embed\/|\/live\/)([A-Za-z0-9_-]{11})/);return m?m[1]:(/^[A-Za-z0-9_-]{11}$/.test(s)?s:null)}
+function ytKill(){for(let i=0;i<2;i++){try{yt.p[i]&&yt.p[i].destroy()}catch(e){}yt.p[i]=null;yt.ready[i]=false;const b=$('yt'+i);b.innerHTML='';b.style.display='none'}}
+async function ytOpen(id,start){
+  try{await ytApi()}catch(e){toast(e.message,4000);return}
+  ytKill();yt.id=id;yt.on=true;yt.playing=false;
+  const n=S.vr?2:1;
+  for(let i=0;i<n;i++){const box=$('yt'+i);box.innerHTML='<div></div>';box.style.display='block';
+    yt.p[i]=new YT.Player(box.firstChild,{videoId:id,width:'100%',height:'100%',
+      playerVars:{playsinline:1,controls:0,rel:0,modestbranding:1,fs:0,disablekb:1,iv_load_policy:3,start:Math.floor(start||0),autoplay:1},
+      events:{onReady:e=>{yt.ready[i]=true;if(i===1)e.target.mute();e.target.playVideo()},
+        onStateChange:e=>{if(i===0)yt.playing=e.data===1},
+        onError:()=>{toast('This video cannot be embedded. Try another link.',4000);ytClose()}}})}
+  layoutYT();
+}
+function ytClose(){yt.on=false;yt.id=null;ytKill()}
+function ytTime(){try{return yt.p[0]&&yt.ready[0]?yt.p[0].getCurrentTime():0}catch(e){return 0}}
+function ytAct(a){
+  const p=yt.p[0];if(!p||!yt.ready[0])return;
+  try{
+    if(a==='play'){yt.playing?p.pauseVideo():p.playVideo()}
+    else if(a==='back'||a==='fwd'){const t=Math.max(0,ytTime()+(a==='back'?-10:10));p.seekTo(t,true);if(yt.p[1]&&yt.ready[1])yt.p[1].seekTo(t,true)}
+    else if(a==='close')ytClose();
+  }catch(e){}
+}
+setInterval(()=>{ // keep the second (right-eye) copy in sync
+  const a=yt.p[0],b=yt.p[1];if(!yt.on||!a||!b||!yt.ready[0]||!yt.ready[1])return;
+  try{const sa=a.getPlayerState(),sb=b.getPlayerState();
+    if(sa===1&&sb!==1)b.playVideo();else if(sa===2&&sb===1)b.pauseVideo();
+    if(Math.abs(a.getCurrentTime()-b.getCurrentTime())>.4)b.seekTo(a.getCurrentTime(),true)}catch(e){}
+},700);
+function layoutYT(){
+  const vw=S.vr?W/2:W,sc=innerWidth/W,eyes=S.vr?2:1;
+  const pw=Math.min(.62*vw,.6*H*16/9),ph=pw*9/16;
+  for(let i=0;i<2;i++){const b=$('yt'+i);
+    if(!yt.on||i>=eyes){if(i>=eyes)b.style.display='none';continue}
+    const sg=S.vr?(i?-1:1):0,cx=i*vw+vw/2+sg*.04*vw/6,cy=.36*H;
+    b.style.left=(cx-pw/2)*sc+'px';b.style.top=(cy-ph/2)*sc+'px';b.style.width=pw*sc+'px';b.style.height=ph*sc+'px'}
+}
+const BTNS=[{id:'back',u:.28,v:.8,l:'-10'},{id:'play',u:.43,v:.8,l:'play'},{id:'fwd',u:.57,v:.8,l:'+10'},{id:'close',u:.72,v:.8,l:'X'}];
+
+// ---------- targets & interaction ----------
+let aspect=1;
+function hitTarget(u,v){
+  if(yt.on)for(const b of BTNS)if(Math.hypot((u-b.u)*aspect,v-b.v)<.07)return{b};
+  let best=null,bd=1e9;
+  for(const o of orbs){const rr=o.r*1.3/o.z,dd=Math.hypot((u-o.u)*aspect,v-o.v);if(dd<rr*1.8&&dd<bd){bd=dd;best=o}}
+  return best?{o:best}:null;
+}
+function press(t,grab){
+  if(t.b){ytAct(t.b.id);blip(660);return null}
+  const o=t.o;o.pulse=1;blip(grab?520:380+o.k*60);
+  if(grab){o.grab=true;return o}
+  o.k=(o.k+1)%6;return null;
+}
+
+// ---------- UI ----------
+function tog(id,key,fn){const b=$(id);b.onclick=()=>{S[key]=!S[key];b.classList.toggle('on',S[key]);fn&&fn()}}
+$('go').onclick=async()=>{
+  const go=$('go'),msg=$('msg');go.disabled=true;msg.textContent='Starting camera…';
+  try{await openCam()}catch(e){msg.textContent='Camera problem: '+(e.message||e.name)+'. Allow camera access and open the page over https.';go.disabled=false;go.textContent='Try again';return}
   $('start').style.display='none';cv.style.display='block';$('bar').style.display='flex';$('stat').style.display='block';
   try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}
-  setup();running=true;requestAnimationFrame(frame);
-}
-$('go').onclick=start;
-
-// ---------- controls ----------
-function tog(id,key,fn){const b=$(id);b.onclick=()=>{S[key]=!S[key];b.classList.toggle('on',S[key]);fn&&fn()}}
-tog('bVR','vr',()=>{
-  if(S.vr){try{document.documentElement.requestFullscreen().then(()=>screen.orientation.lock('landscape')).catch(()=>{})}catch(e){}$('bar').style.display='none';$('stat').style.display='none'}
+  mode='skin';setup();running=true;requestAnimationFrame(frame);
+  toast('Light tracker on. Loading the hand skeleton in the background…',4000);
+  initML();
+};
+$('bVR').onclick=function(){
+  S.vr=!S.vr;this.classList.toggle('on',S.vr);setup();
+  if(S.vr){try{document.documentElement.requestFullscreen().then(()=>screen.orientation&&screen.orientation.lock&&screen.orientation.lock('landscape')).catch(()=>{})}catch(e){}
+    $('bar').style.display='none';$('stat').style.display='none';toast('Tap the screen to bring the buttons back',3000)}
+  if(yt.on)ytOpen(yt.id,ytTime());
+};
+$('bCam').onclick=async()=>{S.facing=S.facing==='user'?'environment':'user';try{await openCam()}catch(e){toast('Could not switch camera')}};
+$('bCol').onclick=()=>{S.pal=(S.pal+1)%PALS.length;makeSprites()};
+$('bAdd').onclick=()=>{if(orbs.length<14){addOrb();blip(700)}};
+tog('bBG','bg');tog('bSnd','sound');tog('bQ','sharp',setup);tog('bF','fps30');
+$('bYT').onclick=()=>{$('sheet').style.display='flex';$('url').focus()};
+$('ytNo').onclick=()=>$('sheet').style.display='none';
+$('ytGo').onclick=()=>{const id=ytId($('url').value);if(!id){toast('That does not look like a YouTube link',3000);return}
+  $('sheet').style.display='none';ytOpen(id,0);if(S.bg){S.bg=false;$('bBG').classList.remove('on')}};
+cv.addEventListener('pointerup',e=>{
+  const vw=S.vr?innerWidth/2:innerWidth;let u=(e.clientX%vw)/vw,v=e.clientY/innerHeight;
+  const t=hitTarget(u,v);
+  if(t){const o=press(t,false);return}
+  const b=$('bar'),s=$('stat'),show=b.style.display==='none';b.style.display=show?'flex':'none';s.style.display=show?'block':'none';
 });
-tog('bQ','sharp',setup);
-tog('bF','fps30');
-$('bD').onclick=async()=>{S.delegate=S.delegate==='GPU'?'CPU':'GPU';$('bD').textContent=S.delegate;const l=landmarker;landmarker=null;try{l&&l.close()}catch(e){}try{await initHands()}catch(e){}};
-cv.addEventListener('pointerdown',()=>{const b=$('bar'),s=$('stat');const show=b.style.display==='none';b.style.display=show?'flex':'none';s.style.display=show?'block':'none'});
 
-// ---------- tracking (runs on the phone, no network) ----------
-function detect(now){
-  if(!landmarker||vid.readyState<2||vid.currentTime===lastVT)return;
-  if(now-lastEnd<inferMs*.5)return;               // keep the CPU/GPU from being saturated
-  lastVT=vid.currentTime;
-  const t0=performance.now();let r;
-  try{r=landmarker.detectForVideo(vid,t0)}catch(e){return}
-  const t1=performance.now();inferMs=inferMs*.8+(t1-t0)*.2;lastEnd=t1;det++;
-  if(r&&r.landmarks&&r.landmarks[0]){
-    const L=r.landmarks[0],n=new Float32Array(42);
-    for(let i=0;i<21;i++){n[i*2]=L[i].x;n[i*2+1]=L[i].y}
-    if(cur){for(let i=0;i<42;i++)n[i]=n[i]*.65+cur[i]*.35}   // light smoothing
-    prev=cur||n;cur=n;tPrev=tCur||t1-33;tCur=t1;lastSeen=t1;
-  }
-}
-
-// ---------- per-frame ----------
+// ---------- main loop ----------
+const hu=new Float32Array(21),hv=new Float32Array(21);
+let pinched=false,held=null,pinchU=0,pinchV=0,ptrU=0,ptrV=0,lastPU=0,lastPV=0,dwellT=0,dwellK=null;
 let lastDraw=0,lastStat=0,fpsN=0,fpsT=0,fps=0;
 function frame(now){
   requestAnimationFrame(frame);
   if(!running)return;
-  if(now-lastDraw<(S.fps30?31:15))return;
+  const cap=(S.fps30||yt.on)?31:15;
+  if(now-lastDraw<cap)return;
   const dt=Math.min((now-lastDraw)/1000,.1);lastDraw=now;
-  detect(now);
-  const vw=vid.videoWidth||640,vh=vid.videoHeight||480;
-  const viewW=S.vr?W/2:W,aspect=viewW/H,va=vw/vh;
-  let sw,sh,sx,sy;
-  if(va>aspect){sh=vh;sw=vh*aspect;sx=(vw-sw)/2;sy=0}else{sw=vw;sh=vw/aspect;sx=0;sy=(vh-sh)/2}
+  if(mode==='ml')mlTick();else skinTick(now);
 
-  // hand -> view space, with a little extrapolation to hide inference latency
-  const visible=cur&&now-lastSeen<350;
-  if(visible){
+  const vw=vid.videoWidth||640,vh=vid.videoHeight||480,viewW=S.vr?W/2:W;aspect=viewW/H;
+  const va=vw/vh;let sw,sh,sx,sy;
+  if(va>aspect){sh=vh;sw=vh*aspect;sx=(vw-sw)/2;sy=0}else{sw=vw;sh=vw/aspect;sx=0;sy=(vh-sh)/2}
+  const toU=(nx,ny)=>[((S.mirror?1-nx:nx)*vw-sx)/sw,(ny*vh-sy)/sh];
+
+  let has=false,skeleton=false;
+  if(mode==='ml'&&cur&&performance.now()-lastSeen<350){
     const span=Math.max(tCur-tPrev,16),k=Math.min((performance.now()-tCur)/span,1.2);
-    for(let i=0;i<21;i++){
-      const x=cur[i*2]+(cur[i*2]-prev[i*2])*k,y=cur[i*2+1]+(cur[i*2+1]-prev[i*2+1])*k;
-      hu[i]=(x*vw-sx)/sw;hv[i]=(y*vh-sy)/sh;
-    }
+    for(let i=0;i<21;i++){const q=toU(cur[i*2]+(cur[i*2]-prev[i*2])*k,cur[i*2+1]+(cur[i*2+1]-prev[i*2+1])*k);hu[i]=q[0];hv[i]=q[1]}
     const ref=Math.hypot((hu[0]-hu[9])*aspect,hv[0]-hv[9])||.1;
     const d=Math.hypot((hu[4]-hu[8])*aspect,hv[4]-hv[8])/ref;
-    const wasP=pinched;pinched=pinched?d<.55:d<.35;
-    pinchU=(hu[4]+hu[8])/2;pinchV=(hv[4]+hv[8])/2;
-    if(pinched&&!wasP){let best=null,bd=1e9;
-      for(const o of orbs){const rr=o.r*1.3/o.z,dd=Math.hypot((pinchU-o.u)*aspect,pinchV-o.v);if(dd<rr*1.8&&dd<bd){bd=dd;best=o}}
-      if(best){held=best;best.grab=true;best.pulse=1}}
-    if(!pinched&&held){held.grab=false;held.vx=(pinchU-lastPU)/dt*.5;held.vy=(pinchV-lastPV)/dt*.5;held=null}
+    const was=pinched;pinched=pinched?d<.55:d<.35;
+    pinchU=(hu[4]+hu[8])/2;pinchV=(hv[4]+hv[8])/2;ptrU=hu[8];ptrV=hv[8];has=true;skeleton=true;
+    if(pinched&&!was){const t=hitTarget(pinchU,pinchV);if(t)held=press(t,true)}
+    if(!pinched&&held){held.grab=false;held.vx=(pinchU-lastPU)/dt*.5;held.vy=(pinchV-lastPV)/dt*.5;held=null;blip(300)}
     lastPU=pinchU;lastPV=pinchV;
-  }else if(held){held.grab=false;held=null;pinched=false}
+  }else if(mode==='skin'&&sk.on&&now-sk.t<500){
+    const q=toU(sk.x,sk.y),pvx=(q[0]-ptrU)/dt,pvy=(q[1]-ptrV)/dt;ptrU=q[0];ptrV=q[1];has=true;pinched=false;
+    for(const o of orbs){const rr=o.r*1.3/o.z;if(Math.hypot((ptrU-o.u)*aspect,ptrV-o.v)<rr*1.4){o.vx=Math.max(-.8,Math.min(.8,o.vx+pvx*.05));o.vy=Math.max(-.8,Math.min(.8,o.vy+pvy*.05))}}
+    const t=hitTarget(ptrU,ptrV),key=t&&(t.b||t.o);
+    if(key&&key===dwellK){dwellT+=dt;if(dwellT>.9){press(t,false);dwellT=-.7}}else{dwellK=key;dwellT=0}
+  }else{if(held){held.grab=false;held=null}pinched=false;dwellT=0;dwellK=null}
+  if(has){trail.push(ptrU,ptrV);if(trail.length>24)trail.splice(0,2)}else trail.length=0;
 
-  // orbs
   for(const o of orbs){
     o.pulse=Math.max(0,o.pulse-dt*2);
     if(o.grab){o.u+=(pinchU-o.u)*.5;o.v+=(pinchV-o.v)*.5;o.z+=(1.2-o.z)*.2}
@@ -160,37 +295,50 @@ function frame(now){
   for(const p of dots){p.v-=p.s*dt;if(p.v<0){p.v=1;p.u=Math.random()}}
   const order=orbs.slice().sort((a,b)=>b.z-a.z);
 
-  // draw
-  const eyes=S.vr?2:1;
+  const eyes=S.vr?2:1,hue=PALS[S.pal][0];
   for(let e=0;e<eyes;e++){
     const x0=e*viewW,sg=S.vr?(e?-1:1):0,disp=z=>sg*(.04*viewW)/z;
     ctx.save();ctx.beginPath();ctx.rect(x0,0,viewW,H);ctx.clip();
-    if(vid.readyState>=2)ctx.drawImage(vid,sx,sy,sw,sh,x0,0,viewW,H);else{ctx.fillStyle='#05060f';ctx.fillRect(x0,0,viewW,H)}
-    ctx.fillStyle='rgba(4,8,30,.28)';ctx.fillRect(x0,0,viewW,H);
+    if(S.bg&&vid.readyState>=2){
+      if(S.mirror){ctx.translate(x0+viewW,0);ctx.scale(-1,1);ctx.drawImage(vid,sx,sy,sw,sh,0,0,viewW,H);ctx.setTransform(1,0,0,1,0,0);ctx.beginPath();ctx.rect(x0,0,viewW,H);ctx.clip()}
+      else ctx.drawImage(vid,sx,sy,sw,sh,x0,0,viewW,H);
+      ctx.fillStyle='rgba(4,8,30,.28)';ctx.fillRect(x0,0,viewW,H);
+    }else{const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'hsl('+hue+',60%,6%)');g.addColorStop(1,'hsl('+(hue+40)+',60%,12%)');ctx.fillStyle=g;ctx.fillRect(x0,0,viewW,H)}
     ctx.fillStyle='rgba(200,235,255,.7)';
-    for(const p of dots){const s=Math.max(1,H*.004/p.z*2);ctx.fillRect(x0+p.u*viewW+disp(p.z),p.v*H,s,s)}
+    for(const p of dots){const s=Math.max(1,H*.008/p.z);ctx.fillRect(x0+p.u*viewW+disp(p.z),p.v*H,s,s)}
     for(const o of order){
-      const rad=H*o.r*(1.3/o.z)*(1+o.pulse*.35+Math.sin(now/500+o.ph)*.03),
-            cx=x0+o.u*viewW+disp(o.z),cy=o.v*H;
-      ctx.drawImage(o.spr,cx-rad*1.4,cy-rad*1.4,rad*2.8,rad*2.8);
+      const rad=H*o.r*(1.3/o.z)*(1+o.pulse*.35+Math.sin(now/500+o.ph)*.03),cx=x0+o.u*viewW+disp(o.z),cy=o.v*H;
+      ctx.drawImage(sprites[o.k%6],cx-rad*1.4,cy-rad*1.4,rad*2.8,rad*2.8);
       if(o.grab){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(cx,cy,rad*1.25,0,6.283);ctx.stroke()}
     }
-    if(visible){
+    if(yt.on){
+      const dz=disp(1.2);ctx.font='bold '+Math.round(H*.04)+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      for(const b of BTNS){const cx=x0+b.u*viewW+dz,cy=b.v*H,r=H*.06;
+        ctx.fillStyle='rgba(8,20,40,.75)';ctx.beginPath();ctx.arc(cx,cy,r,0,6.283);ctx.fill();
+        ctx.strokeStyle='#7cf4ff';ctx.lineWidth=2;ctx.stroke();
+        ctx.fillStyle='#fff';ctx.fillText(b.id==='play'?(yt.playing?'||':'>'):b.l,cx,cy)}
+    }
+    if(has){
       const dz=disp(1.2);
-      ctx.strokeStyle='rgba(124,244,255,.85)';ctx.lineWidth=Math.max(2,H*.006);ctx.lineCap='round';ctx.beginPath();
-      for(const b of BONES){ctx.moveTo(x0+hu[b[0]]*viewW+dz,hv[b[0]]*H);ctx.lineTo(x0+hu[b[1]]*viewW+dz,hv[b[1]]*H)}
-      ctx.stroke();
-      ctx.fillStyle=pinched?'#ffd54a':'#fff';
-      for(const i of [4,8,12,16,20]){ctx.beginPath();ctx.arc(x0+hu[i]*viewW+dz,hv[i]*H,H*.012,0,6.283);ctx.fill()}
-      ctx.strokeStyle=pinched?'#ffd54a':'rgba(255,255,255,.6)';ctx.lineWidth=2;ctx.beginPath();
-      ctx.arc(x0+pinchU*viewW+dz,pinchV*H,H*(pinched?.03:.05),0,6.283);ctx.stroke();
+      ctx.fillStyle='rgba(255,255,255,.5)';
+      for(let i=0;i<trail.length;i+=2){const a=i/trail.length;ctx.beginPath();ctx.arc(x0+trail[i]*viewW+dz,trail[i+1]*H,H*.012*a,0,6.283);ctx.fill()}
+      if(skeleton){
+        ctx.strokeStyle='rgba(124,244,255,.85)';ctx.lineWidth=Math.max(2,H*.006);ctx.lineCap='round';ctx.beginPath();
+        for(const b of BONES){ctx.moveTo(x0+hu[b[0]]*viewW+dz,hv[b[0]]*H);ctx.lineTo(x0+hu[b[1]]*viewW+dz,hv[b[1]]*H)}
+        ctx.stroke();ctx.fillStyle=pinched?'#ffd54a':'#fff';
+        for(const i of [4,8,12,16,20]){ctx.beginPath();ctx.arc(x0+hu[i]*viewW+dz,hv[i]*H,H*.012,0,6.283);ctx.fill()}
+        ctx.strokeStyle=pinched?'#ffd54a':'rgba(255,255,255,.6)';ctx.lineWidth=2;ctx.beginPath();
+        ctx.arc(x0+pinchU*viewW+dz,pinchV*H,H*(pinched?.03:.05),0,6.283);ctx.stroke();
+      }else{
+        ctx.fillStyle='#ffd54a';ctx.beginPath();ctx.arc(x0+ptrU*viewW+dz,ptrV*H,H*.02,0,6.283);ctx.fill();
+        if(dwellT>0){ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.beginPath();ctx.arc(x0+ptrU*viewW+dz,ptrV*H,H*.045,-1.57,-1.57+6.283*Math.min(dwellT/.9,1));ctx.stroke()}
+      }
     }
     ctx.restore();
   }
   if(S.vr){ctx.fillStyle='#000';ctx.fillRect(W/2-1,0,2,H)}
-
   fpsN++;if(now-fpsT>1000){fps=fpsN;fpsN=0;fpsT=now}
-  if(now-lastStat>500){lastStat=now;$('stat').textContent=fps+' fps · tracker '+inferMs.toFixed(0)+' ms · '+S.delegate+(visible?' · hand':' · no hand')}
+  if(now-lastStat>500){lastStat=now;$('stat').textContent=fps+' fps · '+(mode==='ml'?'skeleton '+inferMs.toFixed(0)+' ms':'light tracker')+(has?' · hand':' · no hand')}
 }
 })();
 </script>
